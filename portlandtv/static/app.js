@@ -14,15 +14,41 @@ document.addEventListener('input', () => {
   left.textContent = 'Still to assign: ' + (isNaN(total) ? '?' : hm(86400 - total));
   left.className = total === 86400 ? 'ok' : 'bad';
 });
-// Buttons post in the background and the new page is swapped in where you were, not at the top.
+// Buttons post in the background and the new page is swapped in where you were, not at the top,
+// with focus back on what was pressed (or typed in, for Enter in a field).
 document.addEventListener('submit', async e => {
   e.preventDefault();
-  const form = e.target, y = scrollY;
+  const form = e.target, y = scrollY, was = document.activeElement;
+  // Enter in a text field submits with Save; Safari doesn't focus clicked buttons, so a click
+  // on any other button must not send focus back to a field typed in earlier
+  const field = e.submitter && e.submitter.value === 'save' && was && was.matches('input:not([type=hidden])') ? was.name : null;
+  const action = e.submitter && e.submitter.value;
   // getAttribute: form.action is shadowed by the buttons named "action"
   const r = await fetch(form.getAttribute('action'), {method: 'POST', body: new FormData(form, e.submitter)});
   document.body.replaceWith(new DOMParser().parseFromString(await r.text(), 'text/html').body);
   scrollTo(0, y);
+  if (openDistribute()) return;
+  const button = v => v && document.querySelector(`button[name="action"]:not([hidden])[value="${CSS.escape(v)}"]`);
+  const shift = (v, by) => v && v.replace(/\d+$/, n => Math.max(0, +n + by));
+  // ↑/↓ follow the row they moved; a removed row's button is gone, so try the row above
+  const moved = /^up-/.test(action) ? shift(action, -1) : /^down-/.test(action) ? shift(action, 1) : null;
+  const target = (field && document.querySelector(`[name="${CSS.escape(field)}"]`))
+    || button(moved) || button(['cancel', 'replace'].includes(action) ? 'distribute' : action) || button(shift(action, -1))
+    || document.getElementById('left');
+  target.focus({preventScroll: true});
 });
+// The Distribute preview is a modal: focus starts on Cancel, and Escape cancels as Cancel does.
+function openDistribute() {
+  const d = document.getElementById('distribute');
+  if (!d) return false;
+  d.close();  // rendered open so it shows without JS; showModal() needs it closed
+  d.showModal();
+  const cancel = d.querySelector('[value="cancel"]');
+  d.addEventListener('cancel', e => { e.preventDefault(); cancel.form.requestSubmit(cancel); });
+  cancel.focus();
+  return true;
+}
+openDistribute();
 // "All" ticks or clears every box beside it.
 document.addEventListener('change', e => {
   if (!e.target.matches('[data-check-all]')) return;
