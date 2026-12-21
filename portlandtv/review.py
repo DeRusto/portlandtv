@@ -6,12 +6,21 @@ from typing import NamedTuple
 from portlandtv import config, distributor, draft, slots
 
 
+class DayFill(NamedTuple):
+    """How a Block fills on one weekday."""
+    typical: float  # the Slots' median candidate lengths summed
+    longest: float  # the Slots' longest candidate lengths summed
+    breaks: object  # the Block's length less `typical`; None when the length doesn't parse
+    overruns: bool  # typical content is longer than the Block
+    may_overrun: bool  # the longest content is longer than the Block
+    warn: bool  # the Breaks are over the Breaks warning's share of the Block
+
+
 class BlockReview(NamedTuple):
     length: object  # seconds, None when the length or repeat doesn't parse
     airs: list  # each Airing's start, seconds from the day's start
     slots: list  # per Slot, (fixed, its 7 rules Mon..Sun, {} for an empty day)
-    typical: list  # per weekday, the Slots' median candidate lengths summed
-    most: list  # per weekday, the Slots' longest candidate lengths summed
+    days: list  # a DayFill per weekday, Mon..Sun
 
 
 class EntryReview(NamedTuple):
@@ -20,6 +29,7 @@ class EntryReview(NamedTuple):
     left: int  # episodes left; a Show Group sums its members
     cells: int  # cells per week naming it, on any Slot
     members: list  # [(show, episodes left)], one for a show
+    weeks: object  # weeks until it runs out; None when it has no cells
 
 
 class Review(NamedTuple):
@@ -33,7 +43,7 @@ class Review(NamedTuple):
 class Preview(NamedTuple):
     rows: list  # per distributed Slot, (Block n, Slot m, rule_keys now, rule_keys after)
     changed: int  # cells Distribute would change
-    cells: list  # per Show List entry, its cells per week after
+    weeks: list  # per Show List entry, its weeks left after (None with no cells)
 
 
 def rule_key(rule):
@@ -55,9 +65,30 @@ def _label(key, shows, groups):
     return key
 
 
-def review(raw, shows, movies, duration, state):
-    """The Review of Draft `raw` against the scanned `shows` and `movies`.
-    duration(path) -> seconds, 0 or None when unknown; `state` is state.json's."""
+def _weeks(left, cells):
+    return left / cells if cells else None
+
+
+def _fill(length, typical, longest, warn):
+    if not length:
+        return DayFill(typical, longest, None, False, False, False)
+    breaks = length - typical
+    return DayFill(typical, longest, breaks, typical > length, longest > length,
+                   breaks > warn / 100 * length)
+
+
+def _days(days):
+    """'every day', or 'on Mon, Wed' for the weekdays flagged in `days`."""
+    if all(days):
+        return "every day"
+    return "on " + ", ".join(d.title() for d, x in zip(config.WEEKDAYS, days) if x)
+
+
+def review(raw, catalogue, duration, state, warn):
+    """The Review of Draft `raw` against its Libraries' `catalogue`.
+    duration(path) -> seconds, 0 or None when unknown; `state` is state.json's;
+    `warn`: the Breaks warning, a whole percent of a Block."""
+    shows, movies = catalogue.shows, catalogue.movies
     groups = raw.get("show_groups") or {}
     keys = [rule_key(e) for e in raw["show_list"]]
     blocks, problems, at = [], [], 0
@@ -91,10 +122,13 @@ def review(raw, shows, movies, duration, state):
             elif empty:
                 problems.append(f"Block {n} Slot {m} is empty on {', '.join(empty)}:"
                                 " skipped those days")
-        over = [day.title() for day, t in zip(config.WEEKDAYS, typical) if length and t > length]
-        if over:
-            problems.append(f"Block {n} content runs past its length on {', '.join(over)}")
-        blocks.append(BlockReview(length, airs, block_slots, typical, most))
+        days = [_fill(length, t, x, warn) for t, x in zip(typical, most)]
+        if any(d.overruns for d in days):
+            problems.append(f"Block {n} content runs past its length "
+                            + _days([d.overruns for d in days]))
+        if any(d.warn for d in days):
+            problems.append(f"Block {n} Breaks are over {warn}% " + _days([d.warn for d in days]))
+        blocks.append(BlockReview(length, airs, block_slots, days))
     problems += [f"Show List: {_label(k, shows, groups)} has no cells on the grid"
                  for k in keys if not cells[k]]
     problems += [f"{_label(k, shows, groups)} is on the grid but not in the Show List"
@@ -104,8 +138,9 @@ def review(raw, shows, movies, duration, state):
         members = (groups.get(rule["group"], []) if "group" in rule else [rule["show"]]) \
             if isinstance(rule, dict) and rule.keys() & {"group", "show"} else []
         entries.append(EntryReview(
-            rule, key, slots.episodes_left(rule, shows, groups, state), cells[key],
-            [(m, slots.episodes_left({"show": m}, shows, groups, state)) for m in members]))
+            rule, key, left := slots.episodes_left(rule, shows, groups, state), cells[key],
+            [(m, slots.episodes_left({"show": m}, shows, groups, state)) for m in members],
+            _weeks(left, cells[key])))
     return Review(blocks, at, entries, cells, problems)
 
 
@@ -122,4 +157,4 @@ def preview(raw, rv):
         after.update(then)
         rows.append((n, m, now, then))
     changed = sum(k != o for _, _, now, then in rows for k, o in zip(then, now))
-    return Preview(rows, changed, [after[e.key] for e in rv.entries])
+    return Preview(rows, changed, [_weeks(e.left, after[e.key]) for e in rv.entries])

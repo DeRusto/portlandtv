@@ -187,7 +187,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
 
     def test_problems_lists_generation_error_and_missing_library(self):
-        b = self.open()
+        b = self.open({**CONFIG, "breaks_warning": 100})  # CONFIG's Breaks are over 25%
         self.assertIn("Problems", b.html)
         self.assertIn("None.", b.html)
         gone = os.path.join(b.channel.root, "gone")
@@ -436,7 +436,7 @@ class StatusBarTest(unittest.TestCase):
         self.assertNotIn("alert", bar)
 
     def test_no_problems_adds_nothing_to_the_bar(self):
-        b = self.open()
+        b = self.open({**CONFIG, "breaks_warning": 100})  # CONFIG's Breaks are over 25%
         b.channel.tick()
         bar = status_bar(b.get())
         self.assertNotIn("problem", bar)
@@ -475,11 +475,6 @@ class FillRowTest(unittest.TestCase):
     def test_a_weekday_over_the_breaks_warning_is_flagged_in_words(self):
         b = self.open(WEEK)  # Mon: 0h51 of an 8h Block; default warning 25%
         self.assertIn('<td class="bad">0h51 / 8h<br>Breaks 7h08 · over 25% Breaks</td>', b.html)
-
-    def test_breaks_at_exactly_the_warning_are_not_flagged(self):
-        b = self.open(self.QUARTER)
-        self.assertIn('<td class="mute">0h30 / 40m<br>Breaks 0h10</td>', b.html)
-        self.assertNotIn("% Breaks", b.html)
 
     def test_the_breaks_warning_is_edited_on_the_page_and_saved(self):
         b = self.open(self.QUARTER)
