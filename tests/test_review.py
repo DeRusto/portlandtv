@@ -5,10 +5,10 @@ from portlandtv import distributor, review
 from portlandtv.library import Catalogue
 
 A_EPS = ["A/1.mkv", "A/2.mkv", "A/3.mkv"]
-SHOWS = {"A": A_EPS, "B": ["B/1.mkv"], "C": ["C/1.mkv", "C/2.mkv"]}
+SHOWS = {"A": A_EPS, "B": ["B/1.mkv"], "C": ["C/1.mkv", "C/2.mkv"], "D": ["D/1.mkv"]}
 MOVIES = ["m1.mkv", "m2.mkv", "m3.mkv"]
 DURATIONS = {"A/1.mkv": 1200, "A/2.mkv": 1500, "A/3.mkv": 1300, "B/1.mkv": 1800,
-             "C/1.mkv": 600, "C/2.mkv": 600, "m1.mkv": 5400, "m2.mkv": 7200, "m3.mkv": 6000}
+             "C/1.mkv": 600, "C/2.mkv": 600, "D/1.mkv": 1065, "m1.mkv": 5400, "m2.mkv": 7200, "m3.mkv": 6000}
 A, B, C = ({"show": s} for s in "ABC")
 
 
@@ -68,6 +68,8 @@ class FillTest(unittest.TestCase):
     def test_breaks_over_the_warning_warn_and_exactly_at_it_do_not(self):
         self.assertFalse(self.day("40m", B).warn)  # Breaks 600 of 2400: 25%
         self.assertTrue(self.day("40m", B, warn=20).warn)
+        # 435 of 1500 s is exactly 29%, though 29 / 100 * 1500 is 434.99999999999994
+        self.assertFalse(self.day("25m", {"show": "D"}, warn=29).warn)
 
     def test_a_block_whose_length_does_not_parse_has_no_breaks_or_flags(self):
         d = self.day("soon", B)

@@ -74,7 +74,7 @@ def _fill(length, typical, longest, warn):
         return DayFill(typical, longest, None, False, False, False)
     breaks = length - typical
     return DayFill(typical, longest, breaks, typical > length, longest > length,
-                   breaks > warn / 100 * length)
+                   breaks * 100 > warn * length)  # in integers: no float edge
 
 
 def _days(days):

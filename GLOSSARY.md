@@ -25,7 +25,7 @@ A Block's typical content on a weekday is longer than the Block, so the build wi
 _Avoid_: Over, overflow
 
 **May overrun**:
-A Block's longest candidates on a weekday are longer than the Block, though its typical content fits.
+A Block's longest candidates on a weekday are longer than the Block, even when its typical content fits.
 
 **Day Schedule**:
 The sequence of Blocks, each with a length and a repeat count, that exactly fills one Broadcast Day on a Channel; the same Blocks run every Broadcast Day, though a distributed Slot's rule varies by weekday.
