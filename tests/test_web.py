@@ -253,6 +253,7 @@ class WebTest(unittest.TestCase):
         for name, change in (
                 ("seconds", lambda raw: raw.update(day_start="06:00:30")),
                 ("one-digit hour", lambda raw: raw.update(day_start="6:00")),
+                ("breaks warning", lambda raw: raw.update(breaks_warning="lots")),
                 ("movie rule", lambda raw: raw["day_schedule"][0]["slots"].append(
                     {"rule": {"movie": "latest"}})),
                 ("zero length", zero_block)):
@@ -272,7 +273,8 @@ class WebTest(unittest.TestCase):
         self.assertEqual(Browser(s).client.get("/").status_code, 200)
         with open(s.config_path) as f:
             raw = yaml.safe_load(f)
-        self.assertEqual(raw, {"day_start": "06:00", "libraries": [], "show_groups": {},
+        self.assertEqual(raw, {"day_start": "06:00", "breaks_warning": 25, "libraries": [],
+                               "show_groups": {},
                                "show_list": [], "day_schedule": []})
         s.tick()  # an empty schedule is an error to fix, never a made-up one
         self.assertIn("totals 0 h", s.service.error)
@@ -393,3 +395,121 @@ class WeekGridTest(unittest.TestCase):
         self.assertIn("Block 1 Slot 2 is empty on Sat, Sun: skipped those days", b.html)
         self.assertIn("Block 1 content runs past its length on Mon, Tue, Wed, Thu, Fri",
                       b.html)
+
+
+def status_bar(html):
+    """The sticky bar's contents: Save buttons, time still to assign and the status."""
+    return html.split('<div class="sticky">', 1)[1].split("</div>", 1)[0]
+
+
+class StatusBarTest(unittest.TestCase):
+    open = WebTest.open
+
+    def test_a_generation_error_shows_as_not_generating(self):
+        b = self.open()
+        b.submit("add-lib")
+        b.submit(changes={"lib1.path": os.path.join(b.channel.root, "gone")})
+        b.channel.tick()
+        bar = status_bar(b.get())
+        self.assertIn('role="alert">Not generating: ', bar)
+        self.assertIn(b.channel.service.error, bar)
+
+    def test_a_push_problem_shows_when_generation_is_fine(self):
+        b = self.open()
+        b.channel.ffplayout.fail = OSError("ffplayout down")
+        b.submit(changes={"day_start": "07:00"})
+        b.channel.tick()
+        bar = status_bar(b.get())
+        self.assertIn('role="alert">ffplayout push problem: ffplayout down', bar)
+        self.assertNotIn("Not generating", bar)
+
+    def test_other_problems_are_a_count_linking_to_the_panel(self):
+        b = self.open()
+        b.submit("add-slot:0")
+        b.submit()  # an empty Slot saves: one Problem, and no generation error
+        b.channel.tick()
+        html = b.get()
+        listed = html.split('id="problems"', 1)[1].count("<li")
+        self.assertGreater(listed, 0)
+        self.assertIn(f'<a href="#problems">{listed} problems</a>', status_bar(html))
+        bar = status_bar(html)
+        self.assertNotIn("alert", bar)
+
+    def test_no_problems_adds_nothing_to_the_bar(self):
+        b = self.open()
+        b.channel.tick()
+        bar = status_bar(b.get())
+        self.assertNotIn("problem", bar)
+        self.assertNotIn("Not generating", bar)
+
+
+class SlotCellLabelTest(unittest.TestCase):
+    open = WebTest.open
+
+    def test_show_groups_read_as_an_icon_and_name_in_the_rule_picker(self):
+        b = self.open({**CONFIG, "show_groups": {"Cartoons": ["Show A", "Show B"]}})
+        self.assertIn('<option value="group:Cartoons">⧉ Cartoons (not in list)</option>', b.html)
+        self.assertNotIn(">Show Group: Cartoons", b.html.split("<select", 1)[1].split("</select>")[0])
+        b.submit(changes={"b0.s0.rule": "group:Cartoons"})
+        self.assertEqual(b.yaml()["day_schedule"][0]["slots"][0], {"rule": {"group": "Cartoons"}})
+        self.assertIn('<option value="group:Cartoons" selected>⧉ Cartoons (not in list)</option>',
+                      b.html)
+
+    def test_every_slot_cell_has_its_full_rule_as_a_title(self):
+        b = self.open({**CONFIG, "show_groups": {"Cartoons": ["Show A", "Show B"]}})
+        b.submit(changes={"b0.s0.rule": "group:Cartoons"})
+        self.assertIn('data-rule="group:Cartoons" title="Show Group: Cartoons"', b.html)
+        self.assertIn('data-rule="show:Show B" title="Show B"', b.html)
+
+    def test_a_missing_show_title_reads_as_its_name_and_missing(self):
+        b = self.open({**CONFIG, "day_schedule": [
+            {"length": "24h", "repeat": 1, "slots": [{"rule": {"show": "Gone Show"}}]}]})
+        self.assertIn('data-rule="show:Gone Show" title="Gone Show (missing)"', b.html)
+
+
+class FillRowTest(unittest.TestCase):
+    open = WebTest.open
+    QUARTER = {"day_schedule": [  # Show B is 1800 s: 30m of a 40m Block, Breaks 25%
+        {"length": "40m", "repeat": 36, "slots": [{"rule": {"show": "Show B"}}]}]}
+
+    def test_a_weekday_over_the_breaks_warning_is_flagged_in_words(self):
+        b = self.open(WEEK)  # Mon: 0h51 of an 8h Block; default warning 25%
+        self.assertIn('<td class="bad">0h51 / 8h<br>Breaks 7h08 · over 25% Breaks</td>', b.html)
+
+    def test_breaks_at_exactly_the_warning_are_not_flagged(self):
+        b = self.open(self.QUARTER)
+        self.assertIn('<td class="mute">0h30 / 40m<br>Breaks 0h10</td>', b.html)
+        self.assertNotIn("% Breaks", b.html)
+
+    def test_the_breaks_warning_is_edited_on_the_page_and_saved(self):
+        b = self.open(self.QUARTER)
+        self.assertEqual(b.fields()["breaks_warning"], "25")
+        b.submit(changes={"breaks_warning": "20"})
+        self.assertEqual(b.yaml()["breaks_warning"], 20)
+        self.assertIn("Breaks 0h10 · over 20% Breaks", b.html)
+
+    def test_a_breaks_warning_that_is_not_a_percent_is_not_saved(self):
+        for bad in ("abc", "150", "-5", "12.5"):
+            with self.subTest(bad):
+                b = self.open(self.QUARTER)
+                b.submit(changes={"breaks_warning": bad})
+                self.assertIn("Not saved: bad breaks_warning", b.html)
+                self.assertNotIn("breaks_warning", b.yaml())
+
+
+class SlotButtonTest(unittest.TestCase):
+    open = WebTest.open
+
+    def test_mode_button_says_what_it_does_beside_the_mode(self):
+        html = self.open(WEEK).html
+        self.assertIn('fixed <button class="small" name="action" value="mode-slot:0:0"', html)
+        self.assertIn('aria-label="Block 1 Slot 1: make distributed">Make distributed</button>', html)
+        self.assertIn('distributed <button class="small" name="action" value="mode-slot:0:1"', html)
+        self.assertIn('aria-label="Block 1 Slot 2: make fixed">Make fixed</button>', html)
+
+    def test_slot_buttons_name_their_block_and_slot(self):
+        html = self.open().html  # two Blocks, one Slot each
+        for n in (1, 2):
+            for action in ("move up", "move down", "remove"):
+                self.assertIn(f'aria-label="Block {n} Slot 1: {action}"', html)
+        self.assertNotIn('aria-label="Move up"', html)

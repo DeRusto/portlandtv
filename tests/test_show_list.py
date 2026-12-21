@@ -88,9 +88,9 @@ class ShowListTest(unittest.TestCase):
 
     def test_cells_coloured_by_entry_and_off_list_rules_grey(self):
         b = self.open()
-        self.assertIn('<td class="cell" data-rule="show:A" style="background:#cfe3ff">', b.html)
-        self.assertIn('<td class="cell" data-rule="show:B" style="background:#d6f5d6">', b.html)
-        self.assertIn('<td colspan="7" class="cell" data-rule="show:D" style="background:#e6e6e6">',
+        self.assertIn('<td class="cell" data-rule="show:A" title="A" style="background:#cfe3ff">', b.html)
+        self.assertIn('<td class="cell" data-rule="show:B" title="B" style="background:#d6f5d6">', b.html)
+        self.assertIn('<td colspan="7" class="cell" data-rule="show:D" title="D" style="background:#e6e6e6">',
                       b.html)
         self.assertIn('<option value="show:D" selected>D (not in list)</option>', b.html)
         self.assertIn('<option value="show:A" selected>A</option>', b.html)
