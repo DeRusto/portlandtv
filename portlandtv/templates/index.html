@@ -35,6 +35,7 @@
     {% endfor %}
   </table>{% endmacro %}
   {% if dialog %}
+  <div class="modal-bg">
     <dialog open class="card modal" id="distribute" aria-labelledby="distribute-title">
       <h2 id="distribute-title">Replace every distributed cell?</h2>
       <p class="mute">Distribute overwrites hand edits in distributed Slots. Changed cells are outlined.</p>
@@ -49,6 +50,7 @@
       <p class="actions"><button name="action" value="cancel">Cancel</button>
         <button class="primary" name="action" value="replace">Replace {{ dialog.changed }} cells</button></p>
     </dialog>
+  </div>
   {% endif %}
 
   <div class="row">
@@ -109,7 +111,7 @@
           <div class="bar" data-entry="{{ loop.index0 }}">
             <div class="stack">
               {% for show, n in e.segments %}<div class="seg" draggable="true" data-show="{{ show }}"
-                style="height:{{ (100 * n / tallest) | round(2) }}%; background:{{ e.colour }}"
+                style="height:{{ (100 * n / tallest) | round(2) }}%; background:{{ e.colour }}{% if e.segments | length * 16 > 220 %}; min-height:{{ (220 / e.segments | length) | round(1, 'floor') }}px{% endif %}"
                 title="{{ show }}: {{ n }} episodes left">{{ show }} · {{ n }}</div>{% endfor %}
             </div>
             <div class="bar-label">{{ e.label }}<br><span class="mute">{{ e.left }} left</span></div>
