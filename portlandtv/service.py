@@ -25,6 +25,52 @@ class Service:
         self._lock = threading.RLock()  # the tick thread and web requests both build
         config.ensure(config_path)
 
+    def start(self):
+        """Start measuring new files in the background (until then peek() measures inline)."""
+        self.measurer.start()
+
+    def read(self):
+        """The saved YAML as the editor edits it."""
+        return config.read_raw(self.config_path)
+
+    def save(self, raw, renames=(), rebuild=False):
+        """Save an edited YAML (ConfigError if it can't be honoured), regenerate a day that
+        hasn't started, and with `rebuild` today too. `renames`: as for on_save."""
+        config.save(self.config_path, raw)
+        self.on_save(renames)
+        if rebuild:
+            self.rebuild_today()
+
+    def peek(self, libraries):
+        """-> (duration, Catalogue) of `libraries` with the lengths measured so far: a page
+        load never waits on the prober. New files are queued for measuring."""
+        self.measurer.want(libraries)
+        prober = library.CachedProber(self.prober, self.paths.durations, measure=False)
+        return prober.duration, library.catalogue(libraries, prober)
+
+    def state(self):
+        """Each Show's progress as of the last generated day."""
+        return self.records.state()
+
+    def problems(self):
+        """What the operator should know about generation, playout and today's and a
+        generated tomorrow's Broadcast Days."""
+        out = []
+        if self.error:
+            out.append(f"Generation error: {self.error} (retrying)")
+        if self.push_error:
+            out.append(f"ffplayout push problem: {self.push_error} (retrying)")
+        if self.measurer.left:
+            out.append(f"Measuring video lengths: {self.measurer.left} files left."
+                       " Block lengths are partial until it finishes; reload to update.")
+        out += [f"Unplayable: {p}" for p in self.unplayable]
+        for date in [self.today, self.today + timedelta(days=1)] if self.today else []:
+            record = self.records.get(date)
+            if record:
+                out += [f"{date}: {p}" for p in record.problems]
+                out += [f"Filler never fits: {p}" for p in record.never_fits]
+        return out
+
     def tick(self):
         with self._lock:
             try:
