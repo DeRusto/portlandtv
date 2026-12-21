@@ -20,6 +20,13 @@ _Avoid_: Index, inventory
 An ordered run of programming items (e.g. 8 hours) that forms the unit of repetition.
 _Avoid_: Playlist, segment
 
+**Overrun**:
+A Block's typical content on a weekday is longer than the Block, so the build will likely drop its last Slots.
+_Avoid_: Over, overflow
+
+**May overrun**:
+A Block's longest candidates on a weekday are longer than the Block, even when its typical content fits.
+
 **Day Schedule**:
 The sequence of Blocks, each with a length and a repeat count, that exactly fills one Broadcast Day on a Channel; the same Blocks run every Broadcast Day, though a distributed Slot's rule varies by weekday.
 _Avoid_: Lineup, rotation
@@ -65,7 +72,7 @@ One play of a Block within a Broadcast Day; the first is the original, the rest 
 _Avoid_: Showing, run
 
 **Break**:
-The Filler that follows a Slot within an Airing, sized so the Airing ends exactly when the next begins.
+The Filler that follows a Slot within an Airing, sized so the Airing ends exactly when the next begins. A Block's Breaks on a weekday: its length less its typical content.
 _Avoid_: Gap, intermission, commercial break
 
 **Generated Filler**:

@@ -66,11 +66,10 @@ def create_app(service):
         prober = library.CachedProber(service.prober, service.paths.durations, measure=False)
         return prober, library.catalogue(raw["libraries"], prober)
 
-    def reviewed(raw):
+    def reviewed(raw, warn=25):
         """-> (the draft's Catalogue, its Review)."""
         prober, found = scan(raw)
-        state = service.records.state()
-        return found, review.review(raw, found.shows, found.movies, prober.duration, state)
+        return found, review.review(raw, found, prober.duration, service.records.state(), warn)
 
     def render(raw, error=None, status=200, preview=False, refused=None, saved=None):
         try:
@@ -81,7 +80,7 @@ def create_app(service):
             warn = config.parse_breaks_warning(raw.get("breaks_warning", 25))
         except config.ConfigError as e:
             error, warn = error or str(e), 25
-        found, rv = reviewed(raw)
+        found, rv = reviewed(raw, warn)
         shows = found.shows
         groups = raw.get("show_groups") or {}
         entries = [e.key for e in rv.entries]
@@ -99,8 +98,8 @@ def create_app(service):
         def hhmm(seconds):
             return (start + timedelta(seconds=seconds)).strftime("%H:%M")
 
-        def weeks(n, count):
-            return f"{n / count:.1f}" if count else "not scheduled"
+        def weeks(w):
+            return "not scheduled" if w is None else f"{w:.1f}"
 
         def cell(key, changed=False):
             label = "Random movie" if key == "movie:random" else key.partition(":")[2]
@@ -109,7 +108,7 @@ def create_app(service):
 
         blocks = []
         for b, br in zip(raw["day_schedule"], rv.blocks):
-            length, view_slots = br.length, []
+            view_slots = []
             for fixed, rules in br.slots:
                 keys = [review.rule_key(r) for r in rules]
                 # cells[d]: that weekday's dropdown value; colours[d]: its Show List colour
@@ -117,14 +116,13 @@ def create_app(service):
                     colour.get(k, OFF_LIST) if k else "" for k in keys]})
             blocks.append({
                 "raw": b, "airs": [hhmm(t) for t in br.airs], "slots": view_slots,
-                "fill": [{"content": _hm(t), "brk": _hm(length - t) if length else "?",
-                          "over": bool(length) and t > length,
-                          "warn": bool(length) and length - t > warn / 100 * length}
-                         for t in br.typical],
-                "over": bool(length) and max(br.most) > length,
-                "typical": _hm(max(br.typical)), "max": _hm(max(br.most))})
+                "fill": [{"content": _hm(d.typical), "over": d.overruns, "warn": d.warn,
+                          "brk": "?" if d.breaks is None else _hm(d.breaks)} for d in br.days],
+                "over": any(d.may_overrun for d in br.days),
+                "typical": _hm(max(d.typical for d in br.days)),
+                "max": _hm(max(d.longest for d in br.days))})
         show_list = [{"key": e.key, "label": names.get(e.key, e.key), "colour": colour[e.key],
-                      "left": e.left, "cells": e.cells, "weeks": weeks(e.left, e.cells)}
+                      "left": e.left, "cells": e.cells, "weeks": weeks(e.weeks)}
                      for e in rv.entries]
         # balance view: a column per entry, a segment per show, heights in episodes left
         balance = [{**row, "segments": e.members} for row, e in zip(show_list, rv.entries)]
@@ -140,8 +138,8 @@ def create_app(service):
                                     "then": [cell(k, k != o) for k, o in zip(then, now)]}
                                    for n, m, now, then in pv.rows],
                           "changed": pv.changed,
-                          "weeks": [(row["label"], row["weeks"], weeks(e.left, after))
-                                    for row, e, after in zip(show_list, rv.entries, pv.cells)]}
+                          "weeks": [(row["label"], row["weeks"], weeks(after))
+                                    for row, after in zip(show_list, pv.weeks)]}
         return render_template(
             "index.html", raw=raw, blocks=blocks, error=error, kinds=config.KINDS,
             day_start=day_start.strftime("%H:%M"), warn=warn,
