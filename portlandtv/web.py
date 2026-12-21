@@ -16,7 +16,6 @@ from portlandtv import config, distributor, draft, form, library, review
 # Show List colours, by entry position; off-list rules are grey
 PALETTE = ("#cfe3ff", "#d6f5d6", "#ffe1c4", "#ecd9ff", "#ffd6e0", "#d4f1f4", "#fff3b0", "#e2e2ff")
 OFF_LIST = "#e6e6e6"
-MOSTLY_BREAKS = 0.25  # a weekday whose Breaks exceed this share of its Block is flagged
 
 
 def _hm(seconds):
@@ -78,6 +77,10 @@ def create_app(service):
             day_start = config.parse_day_start(raw.get("day_start", "06:00"))
         except config.ConfigError as e:
             error, day_start = error or str(e), config.parse_day_start("06:00")
+        try:
+            warn = config.parse_breaks_warning(raw.get("breaks_warning", 25))
+        except config.ConfigError as e:
+            error, warn = error or str(e), 25
         found, rv = reviewed(raw)
         shows = found.shows
         groups = raw.get("show_groups") or {}
@@ -116,7 +119,7 @@ def create_app(service):
                 "raw": b, "airs": [hhmm(t) for t in br.airs], "slots": view_slots,
                 "fill": [{"content": _hm(t), "brk": _hm(length - t) if length else "?",
                           "over": bool(length) and t > length,
-                          "mostly": bool(length) and length - t > MOSTLY_BREAKS * length}
+                          "warn": bool(length) and length - t > warn / 100 * length}
                          for t in br.typical],
                 "over": bool(length) and max(br.most) > length,
                 "typical": _hm(max(br.typical)), "max": _hm(max(br.most))})
@@ -141,7 +144,9 @@ def create_app(service):
                                     for row, e, after in zip(show_list, rv.entries, pv.cells)]}
         return render_template(
             "index.html", raw=raw, blocks=blocks, error=error, kinds=config.KINDS,
-            day_start=day_start.strftime("%H:%M"), left=_hm(config.DAY - rv.assigned),
+            day_start=day_start.strftime("%H:%M"), warn=warn,
+            breaks_warning=raw.get("breaks_warning", 25),
+            left=_hm(config.DAY - rv.assigned),
             choices=choices, known={k for k, _ in choices}, add=add, show_list=show_list,
             titles={**names, "movie:random": "Random movie"},
             groups=[{"name": n, "saved": (saved or {}).get(n, n), "members": ms,

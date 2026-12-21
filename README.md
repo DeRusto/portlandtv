@@ -69,6 +69,7 @@ The schedule is plain YAML and safe to edit by hand or to restore from a backup.
 
 ```yaml
 day_start: "06:00"            # UTC; every Broadcast Day is exactly 24 h
+breaks_warning: 25            # the page flags a weekday whose Breaks are over this % of its Block
 
 libraries:
   - {path: /media/tv, kind: shows}        # one folder per show, e.g. /media/tv/Show A/Season 01/...

@@ -60,6 +60,8 @@ def from_form(form, raw):
              for was, name, s in named}
     if "day_start" in form:
         out["day_start"] = form["day_start"].strip()
+    if "breaks_warning" in form:
+        out["breaks_warning"] = form["breaks_warning"].strip()
     return out, saved
 
 

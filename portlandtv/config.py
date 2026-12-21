@@ -17,6 +17,7 @@ WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # date.weekday() o
 # is a generation error until one is built: the service never invents a schedule.
 BASE = """# PortlandTV schedule: edit it in the web UI (port 8080), or here by hand.
 day_start: "06:00"      # UTC
+breaks_warning: 25      # flag a weekday whose Breaks exceed this % of its Block
 libraries: []           # e.g. - {path: /media/tv, kind: shows}   (kinds: shows, movies, filler)
 show_groups: {}         # e.g. Cartoons: [Show C, Show D]
 show_list: []           # e.g. - show: Show A
@@ -54,6 +55,14 @@ def parse_day_start(start):
         raise ConfigError(f"bad day_start {start!r}, use UTC HH:MM")
 
 
+def parse_breaks_warning(value):
+    """The page's Breaks warning: a whole percent from 0 to 100 (25 when unset)."""
+    text = str(value).strip()
+    if not text.isdigit() or int(text) > 100:
+        raise ConfigError(f"bad breaks_warning {value!r}, use a whole percent from 0 to 100")
+    return int(text)
+
+
 def read_raw(path):
     """The YAML's raw dict, with the lists the editor works on always present."""
     with open(path) as f:
@@ -73,6 +82,8 @@ def save(path, raw):
     parse(raw)
     if "day_start" in raw:  # keep HH:MM readable, never a base-60 int
         raw = {**raw, "day_start": parse_day_start(raw["day_start"]).strftime("%H:%M")}
+    if "breaks_warning" in raw:  # a number in the YAML, not the form's text
+        raw = {**raw, "breaks_warning": parse_breaks_warning(raw["breaks_warning"])}
     text = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
     store.write_atomic(path, lambda f: f.write(text.encode()))
 
@@ -115,6 +126,7 @@ def parse(raw):
     if not isinstance(raw, dict):
         raise ConfigError("the config file must be a mapping of keys")
     day_start = parse_day_start(raw.get("day_start", "06:00"))
+    parse_breaks_warning(raw.get("breaks_warning", 25))  # only the page reads it
     for lib in raw.get("libraries") or []:
         if not isinstance(lib, dict) or not lib.get("path") or lib.get("kind") not in KINDS:
             raise ConfigError(f"bad Library {lib!r}, it needs a path and a kind of "

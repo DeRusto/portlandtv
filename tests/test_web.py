@@ -253,6 +253,7 @@ class WebTest(unittest.TestCase):
         for name, change in (
                 ("seconds", lambda raw: raw.update(day_start="06:00:30")),
                 ("one-digit hour", lambda raw: raw.update(day_start="6:00")),
+                ("breaks warning", lambda raw: raw.update(breaks_warning="lots")),
                 ("movie rule", lambda raw: raw["day_schedule"][0]["slots"].append(
                     {"rule": {"movie": "latest"}})),
                 ("zero length", zero_block)):
@@ -272,7 +273,8 @@ class WebTest(unittest.TestCase):
         self.assertEqual(Browser(s).client.get("/").status_code, 200)
         with open(s.config_path) as f:
             raw = yaml.safe_load(f)
-        self.assertEqual(raw, {"day_start": "06:00", "libraries": [], "show_groups": {},
+        self.assertEqual(raw, {"day_start": "06:00", "breaks_warning": 25, "libraries": [],
+                               "show_groups": {},
                                "show_list": [], "day_schedule": []})
         s.tick()  # an empty schedule is an error to fix, never a made-up one
         self.assertIn("totals 0 h", s.service.error)
@@ -467,16 +469,32 @@ class SlotCellLabelTest(unittest.TestCase):
 
 class FillRowTest(unittest.TestCase):
     open = WebTest.open
+    QUARTER = {"day_schedule": [  # Show B is 1800 s: 30m of a 40m Block, Breaks 25%
+        {"length": "40m", "repeat": 36, "slots": [{"rule": {"show": "Show B"}}]}]}
 
-    def test_a_weekday_that_is_mostly_breaks_is_flagged_in_words(self):
-        b = self.open(WEEK)  # Mon: 0h51 of an 8h Block
-        self.assertIn('<td class="bad">0h51 / 8h<br>Breaks 7h08 · mostly Breaks</td>', b.html)
+    def test_a_weekday_over_the_breaks_warning_is_flagged_in_words(self):
+        b = self.open(WEEK)  # Mon: 0h51 of an 8h Block; default warning 25%
+        self.assertIn('<td class="bad">0h51 / 8h<br>Breaks 7h08 · over 25% Breaks</td>', b.html)
 
-    def test_breaks_of_exactly_a_quarter_are_not_flagged(self):
-        b = self.open({"day_schedule": [  # Show B is 1800 s: 30m of a 40m Block
-            {"length": "40m", "repeat": 36, "slots": [{"rule": {"show": "Show B"}}]}]})
+    def test_breaks_at_exactly_the_warning_are_not_flagged(self):
+        b = self.open(self.QUARTER)
         self.assertIn('<td class="mute">0h30 / 40m<br>Breaks 0h10</td>', b.html)
-        self.assertNotIn("mostly Breaks", b.html)
+        self.assertNotIn("% Breaks", b.html)
+
+    def test_the_breaks_warning_is_edited_on_the_page_and_saved(self):
+        b = self.open(self.QUARTER)
+        self.assertEqual(b.fields()["breaks_warning"], "25")
+        b.submit(changes={"breaks_warning": "20"})
+        self.assertEqual(b.yaml()["breaks_warning"], 20)
+        self.assertIn("Breaks 0h10 · over 20% Breaks", b.html)
+
+    def test_a_breaks_warning_that_is_not_a_percent_is_not_saved(self):
+        for bad in ("abc", "150", "-5", "12.5"):
+            with self.subTest(bad):
+                b = self.open(self.QUARTER)
+                b.submit(changes={"breaks_warning": bad})
+                self.assertIn("Not saved: bad breaks_warning", b.html)
+                self.assertNotIn("breaks_warning", b.yaml())
 
 
 class SlotButtonTest(unittest.TestCase):

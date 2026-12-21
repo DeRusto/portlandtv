@@ -57,6 +57,7 @@
     <main class="grow">
       <h2>Day Schedule</h2>
       <p class="mute"><label>The Broadcast Day starts at <input name="day_start" value="{{ day_start }}" size="5" pattern="\d\d:\d\d"> UTC.</label></p>
+      <p class="mute"><label>Flag a weekday whose Breaks are over <input name="breaks_warning" value="{{ breaks_warning }}" size="3" inputmode="numeric"> % of its Block.</label></p>
       {% for b in blocks %}{% set i = loop.index0 %}
       <section class="card block">
         <h3>Block {{ loop.index }}: {{ b.raw.length }} × {{ b.raw.repeat }}
@@ -89,7 +90,7 @@
           </tr>
           {% endfor %}
           <tr class="fill"><td class="mute">Fill</td>
-            {% for f in b.fill %}<td class="{{ 'bad' if f.over or f.mostly else 'mute' }}">{{ f.content }} / {{ b.raw.length }}<br>Breaks {{ '—' if f.over else f.brk }}{% if f.mostly %} · mostly Breaks{% endif %}</td>{% endfor %}
+            {% for f in b.fill %}<td class="{{ 'bad' if f.over or f.warn else 'mute' }}">{{ f.content }} / {{ b.raw.length }}<br>Breaks {{ '—' if f.over else f.brk }}{% if f.warn %} · over {{ warn }}% Breaks{% endif %}</td>{% endfor %}
             <td></td></tr>
         </table></div>
         <button class="small" name="action" value="add-slot:{{ i }}">Add fixed Slot</button>
