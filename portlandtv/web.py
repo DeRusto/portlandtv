@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from flask import Flask, Request, redirect, render_template, request
 from markupsafe import escape
 
-from portlandtv import config, distributor, draft, form, library, review
+from portlandtv import config, distributor, draft, form, review
 
 # Show List colours, by entry position; off-list rules are grey
 PALETTE = ("#cfe3ff", "#d6f5d6", "#ffe1c4", "#ecd9ff", "#ffd6e0", "#d4f1f4", "#fff3b0", "#e2e2ff")
@@ -35,41 +35,15 @@ def create_app(service):
     # no login (spec): bound a post's whole body too, far above the biggest schedule's form
     app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
 
-    def problems(missing_libs, schedule):
-        out = list(schedule)
-        if service.error:
-            out.append(f"Generation error: {service.error} (retrying)")
-        if service.push_error:
-            out.append(f"ffplayout push problem: {service.push_error} (retrying)")
-        out += [f"Library missing: {p}" for p in missing_libs]
-        if service.measurer.left:
-            out.append(f"Measuring video lengths: {service.measurer.left} files left."
-                       " Block lengths are partial until it finishes; reload to update.")
-        out += [f"Unplayable: {p}" for p in service.unplayable]
-        # today's and a generated tomorrow's dropped/flagged Slots and filler
-        for date in [service.today, service.today + timedelta(days=1)] if service.today else []:
-            record = service.records.get(date)
-            if record:
-                out += [f"{date}: {p}" for p in record.problems]
-                out += [f"Filler never fits: {p}" for p in record.never_fits]
-        return out
-
     def stream_url():
         """ffplayout's HLS stream on the host this page was opened on (install.sh's port)."""
         host = urlparse(request.host_url).hostname
         return f"http://{f'[{host}]' if ':' in host else host}:8787/public/1/live/stream.m3u8"
 
-    def scan(raw):
-        """-> (prober, Catalogue) of the draft's Libraries."""
-        service.measurer.want(raw["libraries"])
-        # lengths measured so far only: a page load never waits on ffprobe
-        prober = library.CachedProber(service.prober, service.paths.durations, measure=False)
-        return prober, library.catalogue(raw["libraries"], prober)
-
     def reviewed(raw, warn=25):
         """-> (the draft's Catalogue, its Review)."""
-        prober, found = scan(raw)
-        return found, review.review(raw, found, prober.duration, service.records.state(), warn)
+        duration, found = service.peek(raw["libraries"])
+        return found, review.review(raw, found, duration, service.state(), warn)
 
     def render(raw, error=None, status=200, preview=False, refused=None, saved=None):
         try:
@@ -153,11 +127,12 @@ def create_app(service):
             dialog=dialog, refused=refused, days=[d.title() for d in config.WEEKDAYS],
             stream=stream_url(), balance=balance, tallest=tallest,
             generation_error=service.error, push_error=service.push_error,
-            problems=problems(found.missing, rv.problems)), status
+            problems=rv.problems + [f"Library missing: {p}" for p in found.missing]
+            + service.problems()), status
 
     @app.get("/")
     def index():
-        raw = config.read_raw(service.config_path)
+        raw = service.read()
         try:
             return render(raw)
         except Exception as e:  # a hand edit the editor can't show: say why, so it can be fixed by hand
@@ -192,7 +167,7 @@ def create_app(service):
         origin = request.headers.get("Origin")
         if origin and urlparse(origin).netloc != request.host:
             return "Cross-site edit refused", 403
-        raw, saved = form.from_form(request.form, config.read_raw(service.config_path))
+        raw, saved = form.from_form(request.form, service.read())
         action = request.form.get("action", "save")
         if action == "distribute":
             return render(raw, saved=saved, preview=True)
@@ -209,12 +184,10 @@ def create_app(service):
             form.apply(raw, action, request.form)
             return render(raw, saved=saved)
         try:
-            config.save(service.config_path, raw)
+            service.save(raw, [(s, n) for n, s in saved.items() if s and s != n],
+                         rebuild=action == "rebuild")
         except config.ConfigError as e:
             return render(raw, saved=saved, error=str(e), status=400)
-        service.on_save([(s, n) for n, s in saved.items() if s and s != n])
-        if action == "rebuild":
-            service.rebuild_today()
         return redirect("/", 303)
 
     return app
